@@ -30,3 +30,7 @@
 *.exe
 *.out
 *.app
+
+# QuickTest build output
+build/
+dist/
