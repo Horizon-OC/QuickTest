@@ -1,0 +1,24 @@
+{
+  "root": "main",
+  "menus": {
+    "main": {
+      "title": "QuickTest",
+      "items": [
+        {"label": "Hello world", "action": "status_set", "args": ["Hello world!"]},
+        {"label": "Repeat hello", "action": "status_repeat", "args": ["hello", 3]},
+        {"label": "Show input state", "action": "input_view_toggle"},
+        {"label": "Settings", "submenu": "settings"},
+        {"label": "Reboot", "action": "reboot"},
+        {"label": "Power off", "action": "power_off"}
+      ]
+    },
+    "settings": {
+      "title": "Settings",
+      "items": [
+        {"label": "Upper case status: on", "action": "status_upper", "args": [true]},
+        {"label": "Upper case status: off", "action": "status_upper", "args": [false]},
+        {"label": "Clear status", "action": "status_clear"}
+      ]
+    }
+  }
+}

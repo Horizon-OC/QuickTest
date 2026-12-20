@@ -182,87 +182,86 @@ void gfx_con_setpos(u32 x, u32 y)
 	gfx_con.y = y;
 }
 
+/*
+ * The framebuffer is 720 wide by 1280 tall (stride 720). The console is laid out
+ * in landscape instead: 1280 wide by 720 tall, rotated onto that buffer.
+ *   GFX_CON_ROTATE_CW 1: screen is rotated 90 degrees clockwise.
+ *   GFX_CON_ROTATE_CW 0: screen is rotated 90 degrees counter-clockwise.
+ */
+#ifndef GFX_CON_ROTATE_CW
+#define GFX_CON_ROTATE_CW 0
+#endif
+
+// Pointer to the physical pixel for logical console coordinates (x, y).
+static inline u32 *_gfx_con_px(u32 x, u32 y)
+{
+	u32 px, py;
+#if GFX_CON_ROTATE_CW
+	px = gfx_ctxt.width - 1 - y;
+	py = x;
+#else
+	px = y;
+	py = gfx_ctxt.height - 1 - x;
+#endif
+	return &gfx_ctxt.fb[px + py * gfx_ctxt.stride];
+}
+
+// Draw one 8x8 glyph at the console position, scaled by `scale`, and advance x.
+static void _gfx_con_glyph(char c, u32 scale)
+{
+	const u8 *cbuf = &_gfx_font[8 * (c - 32)];
+
+	for (u32 row = 0; row < 8; row++)
+	{
+		u8 bits = cbuf[row];
+		for (u32 col = 0; col < 8; col++)
+		{
+			bool on = (bits >> col) & 1;
+			if (!on && !gfx_con.fillbg)
+				continue;
+
+			u32 color = on ? gfx_con.fgcol : gfx_con.bgcol;
+			for (u32 dy = 0; dy < scale; dy++)
+				for (u32 dx = 0; dx < scale; dx++)
+					*_gfx_con_px(gfx_con.x + col * scale + dx, gfx_con.y + row * scale + dy) = color;
+		}
+	}
+
+	gfx_con.x += 8 * scale;
+}
+
 void gfx_putc(char c)
 {
-	// Duplicate code for performance reasons.
-	switch (gfx_con.fntsz)
-	{
-	case 16:
-		if (c >= 32 && c <= 126)
-		{
-			u8 *cbuf = (u8 *)&_gfx_font[8 * (c - 32)];
-			u32 *fb = gfx_ctxt.fb + gfx_con.x + gfx_con.y * gfx_ctxt.stride;
+	// 16px font cells are 2x scaled glyphs. Anything else uses the 8px cells.
+	const u32 scale = (gfx_con.fntsz == 16) ? 2 : 1;
+	const u32 cell  = 8 * scale;
 
-			for (u32 i = 0; i < 16; i += 2)
-			{
-				u8 v = *cbuf;
-				for (u32 k = 0; k < 2; k++)
-				{
-					for (u32 j = 0; j < 8; j++)
-					{
-						if (v & 1)
-						{
-							*fb = gfx_con.fgcol;
-							fb++;
-							*fb = gfx_con.fgcol;
-						}
-						else if (gfx_con.fillbg)
-						{
-							*fb = gfx_con.bgcol;
-							fb++;
-							*fb = gfx_con.bgcol;
-						}
-						else
-							fb++;
-						v >>= 1;
-						fb++;
-					}
-					fb += gfx_ctxt.stride - 16;
-					v = *cbuf;
-				}
-				cbuf++;
-			}
-			gfx_con.x += 16;
-		}
-		else if (c == '\n')
-		{
-			gfx_con.x = 0;
-			gfx_con.y += 16;
-			if (gfx_con.y > gfx_ctxt.height - 16)
-				gfx_con.y = 0;
-		}
-		break;
-	case 8:
-	default:
-		if (c >= 32 && c <= 126)
-		{
-			u8 *cbuf = (u8 *)&_gfx_font[8 * (c - 32)];
-			u32 *fb = gfx_ctxt.fb + gfx_con.x + gfx_con.y * gfx_ctxt.stride;
-			for (u32 i = 0; i < 8; i++)
-			{
-				u8 v = *cbuf++;
-				for (u32 j = 0; j < 8; j++)
-				{
-					if (v & 1)
-						*fb = gfx_con.fgcol;
-					else if (gfx_con.fillbg)
-						*fb = gfx_con.bgcol;
-					v >>= 1;
-					fb++;
-				}
-				fb += gfx_ctxt.stride - 8;
-			}
-			gfx_con.x += 8;
-		}
-		else if (c == '\n')
-		{
-			gfx_con.x = 0;
-			gfx_con.y += 8;
-			if (gfx_con.y > gfx_ctxt.height - 8)
-				gfx_con.y = 0;
-		}
-		break;
+	// Logical console size. It is landscape, so width comes from the framebuffer height.
+	const u32 log_w = gfx_ctxt.height;
+	const u32 log_h = gfx_ctxt.width;
+
+	if (c == '\n')
+	{
+		gfx_con.x = 0;
+		gfx_con.y += cell;
+		if (gfx_con.y + cell > log_h)
+			gfx_con.y = 0;
+		return;
 	}
+
+	if (c < 32 || c > 126)
+		return;
+
+	// Wrap at the right edge.
+	if (gfx_con.x + cell > log_w)
+	{
+		gfx_con.x = 0;
+		gfx_con.y += cell;
+		if (gfx_con.y + cell > log_h)
+			gfx_con.y = 0;
+	}
+
+	_gfx_con_glyph(c, scale);
 }
 
 void gfx_puts(const char *s)
